@@ -1,0 +1,986 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="在浏览器中对照 Word 剧本和 SRT 字幕，定位漏句、改词、重复和大小写差异。">
+<title>剧本与字幕核对</title>
+<style>
+  :root { color-scheme: light; --ink:#172b2a; --muted:#536662; --line:#d7e2df; --dark:#102e2b; --accent:#0f6a57; --mint:#baefd7; --surface:#fff; --bg:#f1f5f3; font-family:"Microsoft YaHei UI","PingFang SC","Noto Sans SC",system-ui,sans-serif; }
+  *,*::before,*::after { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font-size:1rem; line-height:1.65; }
+  button, input, select { font:inherit; }
+  button,select,.dropzone { cursor:pointer; }
+  button:focus-visible,select:focus-visible,.dropzone:focus-within { outline:3px solid #328f76; outline-offset:3px; }
+  button:disabled { cursor:default; opacity:.5; }
+  .wrap { width:min(1100px, calc(100% - 72px)); margin-inline:auto; }
+  .mast { background:var(--dark); color:white; padding:52px 0 74px; }
+  .mast .wrap { display:flex; justify-content:space-between; align-items:flex-start; gap:24px; }
+  h1,h2,h3,p { margin:0; }
+  h1 { font-size:clamp(2.22rem,5.2vw,3.75rem); line-height:1.16; letter-spacing:-.055em; font-weight:780; }
+  .mast p { margin-top:17px; color:#d2e8e1; font-size:1.03rem; }
+  .mast-actions { display:flex; flex-wrap:wrap; align-items:center; justify-content:flex-end; gap:10px; }
+  .privacy { display:inline-flex; gap:8px; align-items:center; padding:6px 12px; color:var(--mint); border:1px solid #386054; border-radius:999px; font-size:.875rem; white-space:nowrap; }
+  .privacy::before { content:""; width:7px; height:7px; border-radius:50%; background:#7bddb1; }
+  .memo-trigger { border:1px solid #6b9a8b; border-radius:8px; padding:6px 12px; background:#214942; color:#f0fbf5; font-size:.9375rem; font-weight:650; white-space:nowrap; }
+  .memo-trigger:hover { background:#2e5e54; }
+  .memo { width:min(800px, calc(100% - 36px)); max-height:82vh; max-height:82dvh; padding:0; border:1px solid var(--line); border-radius:16px; background:var(--surface); color:var(--ink); box-shadow:0 18px 70px #0b24275c; }
+  .memo::backdrop { background:#102e2bb3; }
+  .memo-head { display:flex; justify-content:space-between; align-items:center; gap:12px; padding:16px 24px; position:sticky; top:0; z-index:1; background:var(--surface); border-bottom:1px solid var(--line); }
+  .memo-head h2 { font-size:1.2rem; letter-spacing:-.02em; }
+  .memo-body { display:grid; grid-template-columns:1fr 1fr; gap:12px; padding:18px 24px 24px; }
+  .memo-section { border:1px solid var(--line); border-radius:10px; padding:13px 15px; background:#f8fbfa; min-width:0; }
+  .memo-section h3 { margin-bottom:5px; font-size:1rem; }
+  .memo-section p + p { margin-top:5px; }
+  .memo-section .memo-reference { color:var(--muted); font-size:.875rem; }
+  .memo-section ul { margin:0; padding-inline-start:1.25em; }
+  .memo-section li + li { margin-top:4px; }
+  .memo-settings { margin:0 0 9px; }
+  .memo-settings > div { display:flex; justify-content:space-between; align-items:baseline; flex-wrap:wrap; gap:1px 10px; padding:4px 0; border-bottom:1px solid #dce7e2; font-size:.9375rem; }
+  .memo-settings dt { color:var(--muted); }
+  .memo-settings dd { margin:0; font-weight:650; }
+  .memo-settings > .youtube-export { border-bottom-color:#eadfbf; }
+  .memo-settings .youtube-export dd { color:#795510; }
+  main.wrap { position:relative; margin-top:-33px; padding-bottom:68px; }
+  .card { background:var(--surface); border:1px solid var(--line); border-radius:15px; box-shadow:0 4px 15px #153b3310; }
+  .setup { padding:26px 28px 23px; }
+  .setup h2,.result-head h2 { font-size:1.26rem; letter-spacing:-.025em; }
+  .inputs { margin-top:17px; display:grid; grid-template-columns:1fr 1fr; gap:16px; align-items:start; }
+  .input-group { min-width:0; }
+  .dropzone { display:block; border:1.5px dashed #a4bbb3; border-radius:11px; padding:20px; min-height:112px; background:#f8fbfa; transition:border-color .15s, background .15s; }
+  .dropzone:hover,.dropzone.drag { background:#edf8f2; border-color:var(--accent); }
+  .drop-inner { display:flex; gap:14px; align-items:flex-start; }
+  .drop-title,.drop-sub { display:block; }
+  .drop-title { font-size:1rem; font-weight:700; margin:1px 0 3px; }
+  .drop-sub { font-size:.875rem; color:var(--muted); }
+  .file-icon { background:#e4f2eb; color:#236c59; border-radius:9px; width:40px; height:40px; flex:none; display:grid; place-items:center; font-size:1.15rem; font-weight:700; line-height:1; }
+  .visually-hidden { position:absolute; width:1px; height:1px; margin:-1px; padding:0; clip:rect(0,0,0,0); overflow:hidden; white-space:nowrap; border:0; }
+  .file-list { display:grid; gap:7px; margin-top:8px; }
+  .file-list:empty { margin:0; }
+  .file-row { display:flex; align-items:center; gap:7px; padding:8px 9px 8px 12px; border-radius:8px; border:1px solid var(--line); font-size:.875rem; min-width:0; }
+  .file-details { flex:1; min-width:0; }
+  .file-name { display:block; overflow-wrap:anywhere; font-weight:650; }
+  .file-note,.help { color:var(--muted); font-size:.875rem; }
+  .file-row .file-note { display:block; font-size:.8125rem; }
+  .file-error { color:#a02b29; }
+  .icon-button { flex:none; width:32px; height:32px; border:0; border-radius:7px; background:transparent; color:var(--muted); font-size:1.23rem; line-height:1; }
+  .icon-button:hover { background:#f2f5f4; color:var(--ink); }
+  select { appearance:none; border:1px solid #bdcec8; border-radius:7px; color:var(--ink); background:linear-gradient(45deg,transparent 50%,#49655d 50%) calc(100% - 12px) 49% / 5px 5px no-repeat,linear-gradient(135deg,#49655d 50%,transparent 50%) calc(100% - 7px) 49% / 5px 5px no-repeat,#fff; padding:5px 25px 5px 8px; max-width:125px; }
+  .actions { margin-top:18px; padding-top:17px; border-top:1px solid var(--line); display:flex; gap:14px; align-items:center; justify-content:space-between; }
+  .primary,.secondary { border:1px solid transparent; border-radius:8px; padding:9px 17px; font-size:.9375rem; font-weight:670; line-height:1.55; }
+  .primary { background:var(--accent); color:white; white-space:nowrap; }
+  .primary:not(:disabled):hover { background:#095342; }
+  .secondary { border-color:#afc8bd; color:#125f4e; background:#f8fcfa; }
+  .secondary:not(:disabled):hover { background:#e7f4ed; }
+  #status { margin-top:9px; font-size:.875rem; }
+  #status:empty { display:none; }
+  .result-section { margin-top:24px; }
+  .result-head { display:flex; align-items:baseline; justify-content:space-between; gap:12px; padding:0 2px 12px; }
+  .result-head p { font-size:.875rem; color:var(--muted); }
+  .empty { padding:30px 24px; color:var(--muted); border-style:dashed; }
+  .result-file { margin-top:12px; overflow:hidden; }
+  .result-file:first-child { margin-top:0; }
+  .result-title { display:flex; gap:13px; flex-wrap:wrap; justify-content:space-between; align-items:center; padding:17px 20px; border-bottom:1px solid var(--line); }
+  .result-title h3 { font-size:1.0625rem; overflow-wrap:anywhere; }
+  .result-title p { color:var(--muted); font-size:.875rem; }
+  .issue { border-bottom:1px solid #e5ebe8; padding:14px 20px 16px; }
+  .issue:last-child { border-bottom:0; }
+  .issue-head { display:flex; flex-wrap:wrap; align-items:center; gap:7px 10px; margin-bottom:8px; font-size:.875rem; }
+  .badge { padding:2px 8px; border-radius:6px; background:#fbeae6; color:#922c24; font-weight:670; }
+  .badge.case,.badge.overlay { background:#f8efd9; color:#795510; }
+  .loc { color:var(--muted); font-variant-numeric:tabular-nums; }
+  .comparison { display:grid; grid-template-columns:1fr 1fr; gap:11px; }
+  .excerpt { border:1px solid #e1e9e5; border-radius:8px; background:#f8fbfa; padding:9px 12px; min-width:0; }
+  .excerpt > span { display:block; color:var(--muted); font-size:.8125rem; font-weight:650; margin-bottom:4px; }
+  .excerpt p { font:1rem/1.55 system-ui,sans-serif; overflow-wrap:anywhere; white-space:pre-wrap; }
+  .excerpt p + p { margin-top:4px; }
+  .excerpt mark { background:#ffe2d7; color:#70271e; border-radius:3px; font-weight:650; }
+  .excerpt.case mark { background:#fde9a0; color:#553d0e; }
+  .result-message,.timing-warning { padding:12px 20px; font-size:.875rem; }
+  .result-message.good { color:#165e4b; }
+  .timing-warning { background:#fff8e7; color:#775116; }
+  [hidden] { display:none!important; }
+  @media (max-width:640px) {
+    .wrap { width:calc(100% - 32px); }
+    .mast { padding:35px 0 62px; }
+    .mast .wrap { flex-direction:column; gap:13px; }
+    .mast p { margin-top:10px; }
+    .mast-actions { justify-content:flex-start; }
+    .memo-head { padding:12px 15px; }
+    .memo-body { grid-template-columns:1fr; padding:12px 15px 15px; }
+    .setup { padding:17px; }
+    .inputs { grid-template-columns:1fr; gap:10px; }
+    .dropzone { min-height:0; padding:13px; }
+    .actions { align-items:stretch; flex-direction:column; gap:9px; }
+    .result-title,.issue { padding-left:14px; padding-right:14px; }
+    .comparison { grid-template-columns:1fr; gap:6px; }
+  }
+</style>
+</head>
+<body>
+<header class="mast">
+  <div class="wrap">
+    <div>
+      <h1>剧本与字幕核对</h1>
+      <p>把剧本与 SRT 按集对照，定位漏句、改词和重复字幕。</p>
+    </div>
+    <div class="mast-actions">
+      <span class="privacy">本地处理 · 文件不上网</span>
+      <button class="memo-trigger" id="open-memo" type="button" aria-haspopup="dialog" aria-controls="editing-memo">剪辑备忘录</button>
+    </div>
+  </div>
+</header>
+<dialog class="memo" id="editing-memo" aria-labelledby="editing-memo-title">
+  <div class="memo-head">
+    <h2 id="editing-memo-title">AI 短剧剪辑备忘录</h2>
+    <form method="dialog">
+      <button class="secondary" type="submit" autofocus>关闭</button>
+    </form>
+  </div>
+  <div class="memo-body">
+    <section class="memo-section">
+      <h3>导入素材</h3>
+      <p>导入素材后，先将画幅设为 <strong>9:16 竖屏</strong>。</p>
+    </section>
+    <section class="memo-section">
+      <h3>字幕样式</h3>
+      <ul>
+        <li>海外剧用 <strong>山海经 细体</strong>。</li>
+        <li>真人剧用<strong>系统默认字体</strong>。</li>
+        <li>两类字幕均用<strong>字号 10，阴影 90%</strong>。</li>
+      </ul>
+    </section>
+    <section class="memo-section">
+      <h3>人名条、时间和地名</h3>
+      <p>人名条字体随剧本题材选用，姓名字号 <strong>11</strong>，副标题字号 <strong>7</strong>，行间距 <strong>−9</strong>。</p>
+      <p>人名条、时间和地名都必须放在<strong>安全框内</strong>。</p>
+      <p class="memo-reference">时间、地名样式参考：Arial，字号 9，白色，字间距和行间距均为 0。</p>
+    </section>
+    <section class="memo-section">
+      <h3>片尾定格与特效</h3>
+      <p>结尾定格 <strong>1 秒</strong>，可从前面的镜头挑选构图更有戏剧张力的画面。</p>
+      <p>特效用<strong>「繁花棱镜2」</strong>。结尾音效可自选、更换。</p>
+    </section>
+    <section class="memo-section">
+      <h3>海外剧交付文件夹</h3>
+      <dl class="memo-settings">
+        <div><dt>完整高清版</dt><dd>1080p</dd></div>
+        <div><dt>无字幕版</dt><dd>1080p</dd></div>
+        <div><dt>无音乐版</dt><dd>1080p</dd></div>
+        <div><dt>一卡水印版</dt><dd>1080p</dd></div>
+        <div class="youtube-export"><dt>油管水印版</dt><dd>480p</dd></div>
+        <div><dt>字幕</dt><dd>SRT</dd></div>
+      </dl>
+    </section>
+    <section class="memo-section">
+      <h3>视频导出参数</h3>
+      <dl class="memo-settings">
+        <div><dt>格式与编码</dt><dd>MP4 / H.264</dd></div>
+        <div><dt>帧率</dt><dd>30 fps</dd></div>
+        <div><dt>码率</dt><dd>推荐</dd></div>
+        <div><dt>色彩</dt><dd>Rec.709 SDR</dd></div>
+        <div><dt>音频</dt><dd>AAC，320 kbps，立体声</dd></div>
+        <div><dt>采样率</dt><dd>48,000 Hz</dd></div>
+      </dl>
+      <p><strong>关闭</strong>一键超清、补分辨率、AI 补帧、网络播放优化。分辨率按交付版本选，避开 2K、4K。</p>
+    </section>
+  </div>
+</dialog>
+<main class="wrap">
+  <section class="setup card" aria-labelledby="upload-title">
+    <h2 id="upload-title">选择文件</h2>
+    <div class="inputs">
+      <div class="input-group">
+        <label class="dropzone" id="script-drop">
+          <input class="visually-hidden" id="script-file" type="file" accept=".docx,.txt">
+          <span class="drop-inner"><span class="file-icon" aria-hidden="true">文</span><span><span class="drop-title">选择剧本</span><span class="drop-sub">支持 .docx 或 .txt，可拖放</span></span></span>
+        </label>
+        <div class="file-list" id="script-list"></div>
+      </div>
+      <div class="input-group">
+        <label class="dropzone" id="subtitle-drop">
+          <input class="visually-hidden" id="subtitle-files" type="file" accept=".srt" multiple>
+          <span class="drop-inner"><span class="file-icon" aria-hidden="true">字</span><span><span class="drop-title">选择字幕</span><span class="drop-sub">支持批量选择或拖放 .srt 文件</span></span></span>
+        </label>
+        <div class="file-list" id="subtitle-list"></div>
+      </div>
+    </div>
+    <div class="actions">
+      <p class="help">忽略标点和分段。大小写单独提示。</p>
+      <button class="primary" type="button" id="run" disabled>开始核对</button>
+    </div>
+    <p id="status" role="status" aria-live="polite"></p>
+  </section>
+  <section class="result-section" aria-labelledby="results-title">
+    <div class="result-head"><h2 id="results-title">核对结果</h2><p id="result-summary" role="status"></p></div>
+    <div id="results"><p class="empty card">添加剧本和字幕后，核对结果会显示在这里。</p></div>
+  </section>
+</main>
+<script>const SubtitleCheck = (() => {
+  const words = /[\p{Script=Han}]|(?:(?![\p{Script=Han}])[\p{L}\p{N}\p{M}])+(?:['’‘ʼ](?:(?![\p{Script=Han}])[\p{L}\p{N}\p{M}])+)*/gu;
+  const markup = /<\/?(?:b|i|u|s|font)(?:\s[^>\r\n]*)?>|\{\\[^}\r\n]+\}/giu;
+  const maximumCells = 12000000;
+
+  function decode(buffer) {
+    const bytes = new Uint8Array(buffer);
+    let encoding = "utf-8";
+    let bom = 0;
+    if (bytes[0] === 0xef && bytes[1] === 0xbb && bytes[2] === 0xbf) bom = 3;
+    if (bytes[0] === 0xff && bytes[1] === 0xfe) { encoding = "utf-16le"; bom = 2; }
+    if (bytes[0] === 0xfe && bytes[1] === 0xff) { encoding = "utf-16be"; bom = 2; }
+    try {
+      const text = new TextDecoder(encoding, { fatal: true, ignoreBOM: true }).decode(bytes.subarray(bom));
+      return { text, encoding, bom };
+    } catch {
+      if (bom) throw new Error("文件编码损坏，无法读取。");
+      try {
+        return { text: new TextDecoder("gb18030", { fatal: true }).decode(bytes), encoding: "gb18030", bom: 0 };
+      } catch {
+        throw new Error("无法识别文件编码。请将文件另存为 UTF-8 后重试。");
+      }
+    }
+  }
+
+  async function readDocx(buffer) {
+    const view = new DataView(buffer);
+    const bytes = new Uint8Array(buffer);
+    let end = view.byteLength - 22;
+    const searchLimit = Math.max(0, end - 65535);
+    for (; end >= searchLimit; end--) {
+      if (view.getUint32(end, true) === 0x06054b50 && end + 22 + view.getUint16(end + 20, true) === view.byteLength) break;
+    }
+    if (end < searchLimit) throw new Error("无法读取 Word 文档。请使用有效的 .docx 文件。");
+    const entries = view.getUint16(end + 10, true);
+    let offset = view.getUint32(end + 16, true);
+    for (let i = 0; i < entries; i++) {
+      if (offset + 46 > end || view.getUint32(offset, true) !== 0x02014b50) break;
+      const nameLength = view.getUint16(offset + 28, true);
+      const name = new TextDecoder().decode(bytes.subarray(offset + 46, offset + 46 + nameLength));
+      if (name === "word/document.xml") {
+        const flags = view.getUint16(offset + 8, true);
+        const method = view.getUint16(offset + 10, true);
+        const size = view.getUint32(offset + 20, true);
+        const expanded = view.getUint32(offset + 24, true);
+        const local = view.getUint32(offset + 42, true);
+        if (flags & 1) throw new Error("此 Word 文档需要密码。请上传已解密的副本。");
+        if (expanded > 20 * 1024 * 1024) throw new Error("剧本正文过大，请按集拆分后核对。");
+        if (local + 30 > offset || view.getUint32(local, true) !== 0x04034b50) break;
+        const start = local + 30 + view.getUint16(local + 26, true) + view.getUint16(local + 28, true);
+        if (start + size > offset) break;
+        const data = bytes.subarray(start, start + size);
+        if (method === 0) return decode(data).text;
+        if (method === 8) {
+          let decoder;
+          try { decoder = new DecompressionStream("deflate-raw"); }
+          catch { throw new Error("此浏览器无法解压 Word 文档。请用当前版本的 Edge 或 Chrome 打开，或上传 UTF-8 TXT 剧本。"); }
+          const xml = await new Response(new Blob([data]).stream().pipeThrough(decoder)).arrayBuffer();
+          return decode(xml).text;
+        }
+        break;
+      }
+      offset += 46 + nameLength + view.getUint16(offset + 30, true) + view.getUint16(offset + 32, true);
+    }
+    throw new Error("文档中未找到可读取的 Word 正文。");
+  }
+
+  function wordParagraphs(xml) {
+    const document = new DOMParser().parseFromString(xml, "application/xml");
+    const ns = document.documentElement.lookupNamespaceURI(document.documentElement.prefix);
+    const body = document.getElementsByTagNameNS(ns, "body")[0];
+    if (!body || document.querySelector("parsererror")) throw new Error("Word 正文无法解析。");
+    return Array.from(body.getElementsByTagNameNS(ns, "p"), paragraph => {
+      const parts = [];
+      const walker = document.createTreeWalker(paragraph, 1, {
+        acceptNode(node) {
+          if (node.namespaceURI !== ns) return 3;
+          if (["p", "del", "moveFrom", "instrText"].includes(node.localName)) return 2;
+          return ["t", "tab", "br", "cr"].includes(node.localName) ? 1 : 3;
+        }
+      });
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        parts.push(node.localName === "t" ? node.textContent : node.localName === "tab" ? "\t" : "\n");
+      }
+      return parts.join("");
+    });
+  }
+
+  function episodeNumber(value) {
+    const text = value.normalize("NFKC");
+    if (/^\d+$/.test(text)) return Number(text);
+    const digits = "零一二三四五六七八九";
+    let total = 0;
+    let pending = 0;
+    for (const character of text.replaceAll("〇", "零").replaceAll("两", "二")) {
+      const digit = digits.indexOf(character);
+      if (digit >= 0) pending = digit;
+      else if (character === "百" || character === "十") {
+        total += (pending || 1) * (character === "百" ? 100 : 10);
+        pending = 0;
+      } else return 0;
+    }
+    return total + pending;
+  }
+
+  function episodeFromFilename(name) {
+    const value = name.replace(/\.[^.]+$/u, "").normalize("NFKC").trim();
+    const match = value.match(/第\s*(\d+|[零〇一二两三四五六七八九十百]+)\s*集/u)
+      || value.match(/^(?:ep(?:isode)?\s*[._ -]*)?(\d{1,4})(?=$|[\s(._-])/iu);
+    return match ? episodeNumber(match[1]) : null;
+  }
+
+  function parseScript(paragraphs) {
+    const episodes = new Map();
+    let current = null;
+    let scene = "";
+    let activeSpeech = null;
+    const choose = (id) => {
+      if (!episodes.has(id)) episodes.set(id, { id, turns: [], overlays: [] });
+      current = episodes.get(id);
+      activeSpeech = null;
+    };
+    const skipLabel = /^(?:场景|出场角色|人物|角色|道具|地点|时间|备注|镜头|画面|音效|音乐|背景音乐|环境音|动作|说明|特效|机位|景别|台词|scene|cast|props|location|sfx|music|notes?)$/iu;
+    for (const input of paragraphs.flatMap(paragraph => paragraph.split(/\r\n|\r|\n/u))) {
+      const line = input.trim();
+      if (!line) { activeSpeech = null; continue; }
+      const heading = line.normalize("NFKC");
+      const episode = heading.match(/^第\s*(\d+|[零〇一二两三四五六七八九十百]+)\s*集(?=$|[\s:：-])/u)
+        || heading.match(/^(?:episode|ep)\s*[. -]?\s*(\d+)(?=$|[\s:-])/iu);
+      if (episode) { choose(episodeNumber(episode[1])); scene = ""; continue; }
+      const sceneHeader = heading.match(/^(\d+)\s*[-—－]\s*(\d+)(?=$|[\s:：])/u);
+      if (sceneHeader) {
+        const id = Number(sceneHeader[1]);
+        if (current?.id !== id) choose(id);
+        scene = id + "-" + Number(sceneHeader[2]);
+        activeSpeech = null;
+        continue;
+      }
+      const overlay = line.match(/^[【[(（]\s*(?:字幕|画面文字|屏显)\s*[:：]\s*(.+?)[】\])）]$/u);
+      if (overlay) {
+        if (!current) choose(0);
+        current.overlays.push({ raw: overlay[1], scene });
+        activeSpeech = null;
+        continue;
+      }
+      if (/^[△▲【[(（]/u.test(line)) { activeSpeech = null; continue; }
+      const speech = line.match(/^([^\s:：]+(?:[ \t]+[^\s:：]+)*?)(?:\s*[（(][^()（）]*[）)])?\s*[:：]\s*(.+)$/u);
+      if (speech && speech[1].length <= 45) {
+        const speaker = speech[1].replace(/\s*[（(].*?[）)]\s*$/u, "");
+        activeSpeech = null;
+        if (skipLabel.test(speaker)) continue;
+        if (!current) choose(0);
+        activeSpeech = { raw: speech[2], speaker, scene };
+        current.turns.push(activeSpeech);
+      } else if (activeSpeech && /^[\p{L}\p{N}"“]/u.test(line)) {
+        activeSpeech.raw += " " + line;
+      }
+    }
+    if (!Array.from(episodes.values()).some(episode => episode.turns.length)) {
+      throw new Error("没有识别到角色台词。请使用「角色名：台词」格式，集数可写为「第三十八集」或「38-1」。");
+    }
+    return episodes;
+  }
+
+  function tokenize(source, offset = 0) {
+    const visible = source.replace(markup, mark => " ".repeat(mark.length));
+    return Array.from(visible.matchAll(words), match => {
+      const raw = match[0];
+      const form = raw.normalize("NFKC").replace(/['’‘ʼ]/gu, "");
+      return { raw, form, key: form.toLowerCase(), position: offset + match.index, end: offset + match.index + raw.length };
+    });
+  }
+
+  function parseSrt(text) {
+    const lines = Array.from(text.matchAll(/[^\r\n]*(?:\r\n|\r|\n|$)/gu), match => ({
+      raw: match[0].replace(/(?:\r\n|\r|\n)$/u, ""),
+      position: match.index
+    }));
+    const cues = [];
+    const warnings = [];
+    const timestamp = "([0-9]{2}):([0-5][0-9]):([0-5][0-9])[,.]([0-9]{3})";
+    const timing = new RegExp("^\\s*" + timestamp + "\\s*-->\\s*" + timestamp + "(?:[ \\t]+.*)?$", "u");
+    const ms = (h, m, s, fraction) => ((Number(h) * 60 + Number(m)) * 60 + Number(s)) * 1000 + Number(fraction);
+    let row = 0;
+    while (row < lines.length) {
+      if (!lines[row].raw.trim()) { row++; continue; }
+      let id = String(cues.length + 1);
+      if (/^\s*\d+\s*$/u.test(lines[row].raw)) { id = lines[row].raw.trim(); row++; }
+      const match = lines[row]?.raw.match(timing);
+      if (!match) throw new Error("第 " + (row + 1) + " 行的时间码无法识别，请检查 SRT 格式。");
+      const start = ms(...match.slice(1, 5));
+      const end = ms(...match.slice(5, 9));
+      const cue = { id, start, end, tokens: [] };
+      if (end <= start) warnings.push("第 " + id + " 条字幕的结束时间早于或等于开始时间。");
+      if (cues.length && start < cues.at(-1).end) warnings.push("第 " + id + " 条字幕与前一条时间重叠或时间倒序。");
+      row++;
+      const caption = [];
+      while (row < lines.length && lines[row].raw.trim()) {
+        if (timing.test(lines[row].raw) || (/^\s*\d+\s*$/u.test(lines[row].raw) && timing.test(lines[row + 1]?.raw))) break;
+        const line = lines[row++];
+        caption.push(line.raw);
+        cue.tokens.push(...tokenize(line.raw, line.position));
+      }
+      cue.raw = caption.join("\n");
+      if (!cue.raw) warnings.push("第 " + id + " 条字幕没有文字。");
+      cue.tokens.forEach(token => { token.cue = cue; });
+      cues.push(cue);
+    }
+    if (!cues.length) throw new Error("这份 SRT 没有可读取的字幕。");
+    return { text, cues, warnings };
+  }
+
+  function tokenizeScript(episode) {
+    const tokens = [];
+    for (const turn of episode.turns) {
+      const sentences = typeof Intl.Segmenter === "function"
+        ? Array.from(new Intl.Segmenter(undefined, { granularity: "sentence" }).segment(turn.raw))
+        : [{ segment: turn.raw, index: 0 }];
+      for (const sentence of sentences) {
+        const start = tokens.length;
+        tokens.push(...tokenize(sentence.segment, sentence.index).map(token => ({ ...token, turn, sentenceStart: start })));
+        for (let i = start; i < tokens.length; i++) tokens[i].sentenceEnd = tokens.length;
+      }
+    }
+    return tokens;
+  }
+
+  function equalRun(tokens, index, sample) {
+    return index >= 0 && index + sample.length <= tokens.length &&
+      sample.every((token, step) => token.key === tokens[index + step].key);
+  }
+
+  function overlayIndices(tokens, overlays) {
+    const used = new Set();
+    const missing = [];
+    for (const overlay of overlays) {
+      const expected = tokenize(overlay.raw);
+      const found = expected.length ? tokens.findIndex((_, i) =>
+        equalRun(tokens, i, expected) && expected.every((token, step) => !used.has(i + step))
+      ) : -1;
+      if (found < 0) missing.push(overlay);
+      else expected.forEach((token, index) => used.add(found + index));
+    }
+    return { used, missing };
+  }
+
+  function align(left, right) {
+    let prefix = 0;
+    while (prefix < Math.min(left.length, right.length) && left[prefix].key === right[prefix].key) prefix++;
+    let tail = 0;
+    while (prefix + tail < Math.min(left.length, right.length) &&
+      left[left.length - tail - 1].key === right[right.length - tail - 1].key) tail++;
+    const rows = left.length - prefix - tail;
+    const cols = right.length - prefix - tail;
+    const width = cols + 1;
+    const operations = Array(prefix).fill(0);
+    if (!rows || !cols) {
+      for (let i = 0; i < rows; i++) operations.push(1);
+      for (let j = 0; j < cols; j++) operations.push(2);
+    } else {
+      if ((rows + 1) * width > maximumCells) throw new Error("需对齐的内容较长或差距较大，请检查集数配对，或将这集分段后核对。");
+      const trace = new Uint8Array((rows + 1) * width);
+      let previous = new Uint32Array(width);
+      let current = new Uint32Array(width);
+      for (let j = 1; j <= cols; j++) { previous[j] = j * 2; trace[j] = 2; }
+      for (let i = 1; i <= rows; i++) {
+        current[0] = i * 2;
+        trace[i * width] = 1;
+        for (let j = 1; j <= cols; j++) {
+          const same = left[prefix + i - 1].key === right[prefix + j - 1].key;
+          const diagonal = previous[j - 1] + (same ? 0 : 3);
+          const deletion = previous[j] + 2;
+          const insertion = current[j - 1] + 2;
+          const cost = Math.min(diagonal, deletion, insertion);
+          current[j] = cost;
+          trace[i * width + j] = cost === diagonal ? (same ? 0 : 3) : cost === deletion ? 1 : 2;
+        }
+        [previous, current] = [current, previous];
+      }
+      const reversed = [];
+      let i = rows;
+      let j = cols;
+      while (i || j) {
+        const op = trace[i * width + j];
+        reversed.push(op);
+        if (op !== 2) i--;
+        if (op !== 1) j--;
+      }
+      for (let k = reversed.length - 1; k >= 0; k--) operations.push(reversed[k]);
+    }
+    for (let k = 0; k < tail; k++) operations.push(0);
+    return operations;
+  }
+
+  function casePatches(before, after) {
+    const expected = Array.from(before.form);
+    const actual = Array.from(after.form);
+    if (actual.length !== expected.length || !/^[A-Za-z0-9'’‘ʼ]+$/u.test(after.raw)) return [];
+    let offset = after.position;
+    let i = 0;
+    const patches = [];
+    for (const character of after.raw) {
+      if (!"’‘ʼ'".includes(character)) {
+        if (expected[i] !== character) {
+          if (!/^[A-Za-z]$/u.test(expected[i]) || expected[i].toLowerCase() !== character.toLowerCase()) return [];
+          patches.push({ offset, value: expected[i] });
+        }
+        i++;
+      }
+      offset += character.length;
+    }
+    return patches;
+  }
+
+  function completeSentence(left, start, end) {
+    return start < end && left[start].sentenceStart === start && left[end - 1].sentenceEnd === end;
+  }
+
+  function preferSentenceGaps(hunks, left) {
+    for (const [index, hunk] of hunks.entries()) {
+      if (hunk.r0 !== hunk.r1 || completeSentence(left, hunk.l0, hunk.l1)) continue;
+      const min = hunks[index - 1]?.l1 ?? 0;
+      const max = hunks[index + 1]?.l0 ?? left.length;
+      for (const direction of [-1, 1]) {
+        let { l0, l1, r0 } = hunk;
+        while (l0 + direction >= min && l1 + direction <= max) {
+          const step = direction < 0 ? -1 : 0;
+          if (left[l0 + step].form !== left[l1 + step].form) break;
+          l0 += direction;
+          l1 += direction;
+          r0 += direction;
+          if (completeSentence(left, l0, l1)) {
+            Object.assign(hunk, { l0, l1, r0, r1: r0 });
+            break;
+          }
+        }
+        if (completeSentence(left, hunk.l0, hunk.l1)) break;
+      }
+    }
+  }
+
+  function analyze(episode, srt) {
+    const left = tokenizeScript(episode);
+    if (!left.length) throw new Error("这个集数没有识别到对白。请检查剧本分集和角色名。");
+    const subtitleTokens = srt.cues.flatMap(cue => cue.tokens);
+    const overlays = overlayIndices(subtitleTokens, episode.overlays);
+    const right = subtitleTokens.filter((token, index) => !overlays.used.has(index));
+    const issues = [];
+    const rawHunks = [];
+    const plan = align(left, right);
+    let li = 0;
+    let ri = 0;
+    let hunk = null;
+    for (const op of plan) {
+      if (op === 0) {
+        if (hunk) rawHunks.push(hunk);
+        hunk = null;
+        const expected = left[li];
+        const actual = right[ri];
+        if (expected.form !== actual.form) {
+          issues.push({ type: "case", l0: li, l1: li + 1, r0: ri, r1: ri + 1, patches: casePatches(expected, actual) });
+        }
+      } else if (!hunk) hunk = { l0: li, l1: li, r0: ri, r1: ri };
+      if (op !== 2) li++;
+      if (op !== 1) ri++;
+      if (hunk) { hunk.l1 = li; hunk.r1 = ri; }
+    }
+    if (hunk) rawHunks.push(hunk);
+    preferSentenceGaps(rawHunks, left);
+    const consumed = new Set();
+    for (const [index, item] of rawHunks.entries()) {
+      if (consumed.has(index)) continue;
+      const missing = left.slice(item.l0, item.l1);
+      const extra = right.slice(item.r0, item.r1);
+      if (!extra.length && missing.length >= 2 && completeSentence(left, item.l0, item.l1)) {
+        const counterpart = rawHunks.findIndex((candidate, j) => j !== index && !consumed.has(j) &&
+          candidate.l0 === candidate.l1 && candidate.r1 - candidate.r0 === missing.length &&
+          equalRun(right, candidate.r0, missing));
+        if (counterpart !== -1) {
+          const at = rawHunks[counterpart];
+          consumed.add(counterpart);
+          issues.push({ ...item, r0: at.r0, r1: at.r1, anchor: item.r0, type: "order" });
+          continue;
+        }
+      }
+      if (!missing.length && extra.length >= 2 && issues.every(issue => issue.type !== "order" || issue.r0 !== item.r0)) {
+        const laterMissing = rawHunks.slice(index + 1).some(candidate =>
+          candidate.r0 === candidate.r1 && candidate.l1 - candidate.l0 === extra.length &&
+          completeSentence(left, candidate.l0, candidate.l1) && equalRun(left, candidate.l0, extra));
+        if (laterMissing) continue;
+      }
+      let type = "changed";
+      let reference;
+      if (!extra.length) type = completeSentence(left, item.l0, item.l1) ? "missingLine" : "missingWord";
+      if (!missing.length) {
+        const repeat = equalRun(right, item.r0 - extra.length, extra) || equalRun(right, item.r1, extra);
+        const fullCue = right[item.r0 - 1]?.cue !== extra[0].cue && right[item.r1]?.cue !== extra.at(-1).cue;
+        type = repeat ? "duplicate" : fullCue ? "extraLine" : "extraWord";
+        if (repeat && equalRun(left, item.l0 - extra.length, extra)) reference = [item.l0 - extra.length, item.l0];
+        else if (repeat && equalRun(left, item.l0, extra)) reference = [item.l0, item.l0 + extra.length];
+      }
+      issues.push({ ...item, type, reference });
+    }
+    issues.sort((a, b) => a.r0 - b.r0 || a.l0 - b.l0);
+    for (const overlay of overlays.missing) issues.push({ type: "overlay", overlay });
+    return { left, right, issues, cues: srt.cues.length, turns: episode.turns.length, warnings: srt.warnings };
+  }
+
+  function encode(text, encoding, bom) {
+    if (encoding === "utf-8") {
+      const bytes = new TextEncoder().encode(text);
+      if (!bom) return bytes;
+      const result = new Uint8Array(bytes.length + 3);
+      result.set([0xef, 0xbb, 0xbf]);
+      result.set(bytes, 3);
+      return result;
+    }
+    const result = new Uint8Array(text.length * 2 + 2);
+    const view = new DataView(result.buffer);
+    const little = encoding === "utf-16le";
+    view.setUint16(0, 0xfeff, little);
+    for (let i = 0; i < text.length; i++) view.setUint16(i * 2 + 2, text.charCodeAt(i), little);
+    return result;
+  }
+
+  function exportCase(source, issues) {
+    if (!["utf-8", "utf-16le", "utf-16be"].includes(source.encoding)) {
+      throw new Error("请先把该字幕另存为 UTF-8，再使用大小写修正，以保留原有编码。");
+    }
+    const characters = source.text.split("");
+    for (const issue of issues) {
+      for (const patch of issue.patches ?? []) characters[patch.offset] = patch.value;
+    }
+    return encode(characters.join(""), source.encoding, source.bom);
+  }
+
+  return { decode, readDocx, wordParagraphs, parseScript, episodeFromFilename, parseSrt, analyze, exportCase };
+})();
+
+if (typeof module === "object" && module.exports) module.exports = SubtitleCheck;
+</script>
+<script>
+(() => {
+  "use strict";
+  const byId = id => document.getElementById(id);
+  const make = (name, content, className) => {
+    const element = document.createElement(name);
+    if (content !== undefined) element.textContent = content;
+    if (className) element.className = className;
+    return element;
+  };
+  const state = { script: null, subtitles: [], running: false, version: 0 };
+  const engine = SubtitleCheck;
+  const labels = {
+    missingLine: "漏句", missingWord: "漏词", changed: "改词或内容不同",
+    extraLine: "多句", extraWord: "多词", duplicate: "重复", order: "疑似顺序异常",
+    case: "大小写", overlay: "画面字幕未找到"
+  };
+
+  const restoreEmpty = () => {
+    const ready = state.script?.episodes && state.subtitles.some(item => item.srt && state.script.episodes.has(item.episode));
+    byId("results").replaceChildren(make("p", ready ? "点击「开始核对」查看对照结果。" : "添加剧本和字幕后，核对结果会显示在这里。", "empty card"));
+    byId("result-summary").textContent = "";
+  };
+  function refresh(changed = true) {
+    if (changed) { state.version++; restoreEmpty(); }
+    byId("run").disabled = state.running || !state.script?.episodes ||
+      !state.subtitles.some(item => item.srt && state.script.episodes.has(item.episode));
+  }
+
+  function removeButton(name, remove) {
+    const button = make("button", "×", "icon-button");
+    button.type = "button";
+    button.setAttribute("aria-label", "移除 " + name);
+    button.onclick = remove;
+    return button;
+  }
+
+  function fileRow(item, note) {
+    const row = make("div", undefined, "file-row");
+    const info = make("span", undefined, "file-details");
+    info.append(make("span", item.file.name, "file-name"), make("span", item.error || note, item.error ? "file-note file-error" : "file-note"));
+    row.append(info);
+    return row;
+  }
+
+  function renderFiles() {
+    const scriptList = byId("script-list");
+    scriptList.replaceChildren();
+    if (state.script) {
+      const item = state.script;
+      const note = item.episodes ? "已识别 " + item.episodes.size + " 集剧本" : "正在读取";
+      const row = fileRow(item, note);
+      row.append(removeButton(item.file.name, () => { state.script = null; renderFiles(); refresh(); }));
+      scriptList.append(row);
+    }
+    const subtitleList = byId("subtitle-list");
+    subtitleList.replaceChildren();
+    for (const item of state.subtitles) {
+      const row = fileRow(item, item.srt ? item.srt.cues.length + " 条字幕" : "正在读取");
+      if (item.srt && state.script?.episodes) {
+        const episodes = state.script.episodes;
+        const select = make("select");
+        select.setAttribute("aria-label", item.file.name + " 对应集数");
+        const placeholder = new Option("选择集数", "");
+        placeholder.disabled = true;
+        select.add(placeholder);
+        Array.from(episodes.keys()).sort((a, b) => a - b).forEach(id =>
+          select.add(new Option(id ? "第 " + id + " 集" : "单集剧本", id))
+        );
+        select.value = episodes.has(item.episode) ? String(item.episode) : "";
+        select.onchange = () => { item.episode = Number(select.value); refresh(); };
+        row.append(select);
+      }
+      row.append(removeButton(item.file.name, () => {
+        state.subtitles = state.subtitles.filter(candidate => candidate !== item);
+        renderFiles(); refresh();
+      }));
+      subtitleList.append(row);
+    }
+  }
+
+  function autoAssign(item) {
+    const episodes = state.script?.episodes;
+    if (!episodes) return;
+    const guess = engine.episodeFromFilename(item.file.name);
+    item.episode = episodes.has(guess) ? guess : episodes.size === 1 ? episodes.keys().next().value : null;
+  }
+
+  async function loadScript(files) {
+    const [file] = files;
+    if (!file) return;
+    const item = { file };
+    state.script = item;
+    byId("status").textContent = "";
+    renderFiles(); refresh();
+    try {
+      if (!/\.(docx|txt)$/iu.test(file.name)) throw new Error("请选择 .docx 或 .txt 剧本。");
+      const buffer = await file.arrayBuffer();
+      const paragraphs = /\.docx$/iu.test(file.name)
+        ? engine.wordParagraphs(await engine.readDocx(buffer))
+        : engine.decode(buffer).text.split(/\r\n|\r|\n/u);
+      item.episodes = engine.parseScript(paragraphs);
+      if (state.script === item) state.subtitles.forEach(autoAssign);
+    } catch (error) { item.error = error.message; }
+    if (state.script === item) { renderFiles(); refresh(); }
+  }
+
+  async function loadSubtitles(files) {
+    const incoming = files.map(file => ({ file, episode: null }));
+    if (!incoming.length) return;
+    const names = new Set(incoming.map(item => item.file.name));
+    state.subtitles = state.subtitles.filter(item => !names.has(item.file.name)).concat(incoming);
+    byId("status").textContent = "";
+    renderFiles(); refresh();
+    await Promise.all(incoming.map(async item => {
+      try {
+        if (!/\.srt$/iu.test(item.file.name)) throw new Error("请选择 .srt 字幕文件。");
+        item.source = engine.decode(await item.file.arrayBuffer());
+        item.srt = engine.parseSrt(item.source.text);
+        autoAssign(item);
+      } catch (error) { item.error = error.message; }
+    }));
+    renderFiles(); refresh();
+  }
+
+  function filePicker(inputId, dropId, receive) {
+    const input = byId(inputId);
+    const zone = byId(dropId);
+    input.addEventListener("change", () => {
+      const files = Array.from(input.files);
+      input.value = "";
+      receive(files);
+    });
+    zone.addEventListener("dragover", event => {
+      if (!event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault(); zone.classList.add("drag");
+      event.dataTransfer.dropEffect = "copy";
+    });
+    zone.addEventListener("dragleave", () => zone.classList.remove("drag"));
+    zone.addEventListener("drop", event => {
+      event.preventDefault(); zone.classList.remove("drag");
+      receive(Array.from(event.dataTransfer.files));
+    });
+  }
+
+  function formatTime(ms) {
+    const hour = Math.floor(ms / 3600000);
+    const minutesToMillis = new Date(ms).toISOString().slice(14, 23);
+    return hour ? String(hour).padStart(2, "0") + ":" + minutesToMillis : minutesToMillis;
+  }
+  function cueLabel(cue) { return "#" + cue.id + " · " + formatTime(cue.start); }
+
+  function location(item, right) {
+    if (item.type === "overlay") return item.overlay.scene || "剧本指定";
+    if (item.r0 < item.r1) {
+      const first = right[item.r0].cue;
+      const last = right[item.r1 - 1].cue;
+      const actual = first === last ? cueLabel(first) : "#" + first.id + "–#" + last.id + " · " + formatTime(first.start) + "–" + formatTime(last.end);
+      return item.type === "order" ? "实际位于 " + actual + " · " + between(right, item.anchor) : actual;
+    }
+    return between(right, item.r0);
+  }
+
+  function between(right, index) {
+    const previous = right[index - 1]?.cue;
+    const next = right[index]?.cue;
+    if (previous && next && previous !== next) {
+      return "位于 #" + previous.id + " 与 #" + next.id + " 之间 · " + formatTime(previous.end) + "–" + formatTime(next.start);
+    }
+    if (next) return (previous ? "位于 " : "位于首条字幕之前 · ") + cueLabel(next);
+    return previous ? "位于 #" + previous.id + " 之后 · " + formatTime(previous.end) : "字幕中没有文字";
+  }
+
+  function pieces(tokens, start, end, kind, source, highlight = true) {
+    if (start === end) {
+      const previous = tokens[start - 1];
+      const next = tokens[start];
+      if (!previous && !next) return [];
+      const around = tokens.slice(Math.max(0, start - 4), Math.min(tokens.length, start + 4));
+      return [{ text: around.map(token => token.raw).join(" "), before: "此处无对应文字。附近：", after: "" }];
+    }
+    const result = [];
+    const groupOf = token => kind === "script" ? token.turn : token.cue;
+    for (let at = start; at < end;) {
+      const first = tokens[at];
+      const group = groupOf(first);
+      let last = at + 1;
+      while (last < end && groupOf(tokens[last]) === group) last++;
+      let contextStart = at;
+      let contextEnd = last;
+      while (contextStart > start - 5 && contextStart > 0 && groupOf(tokens[contextStart - 1]) === group) contextStart--;
+      while (contextEnd < end + 5 && contextEnd < tokens.length && groupOf(tokens[contextEnd]) === group) contextEnd++;
+      const raw = kind === "script" ? group.raw : source;
+      result.push({
+        before: raw.slice(tokens[contextStart].position, first.position),
+        text: raw.slice(first.position, tokens[last - 1].end),
+        after: raw.slice(tokens[last - 1].end, tokens[contextEnd - 1].end),
+        highlight
+      });
+      at = last;
+    }
+    return result;
+  }
+
+  function excerpt(title, fragments, fallback, type) {
+    const card = make("div", undefined, "excerpt " + type);
+    card.append(make("span", title));
+    if (!fragments.length) card.append(make("p", fallback));
+    for (const fragment of fragments) {
+      const line = make("p");
+      line.append(fragment.before, make(fragment.highlight ? "mark" : "span", fragment.text), fragment.after);
+      card.append(line);
+    }
+    return card;
+  }
+
+  function issueRow(issue, result, item) {
+    const row = make("div", undefined, "issue");
+    const header = make("div", undefined, "issue-head");
+    const turn = result.left[issue.reference?.[0] ?? issue.l0]?.turn;
+    const where = location(issue, result.right);
+    const scene = turn?.scene && !where.startsWith(turn.scene) ? turn.scene + " · " : "";
+    header.append(make("span", labels[issue.type], "badge " + issue.type), make("span", scene + where, "loc"));
+    row.append(header);
+    const pair = make("div", undefined, "comparison");
+    if (issue.type === "overlay") {
+      pair.append(
+        excerpt("剧本画面字幕", [{ before: "", text: issue.overlay.raw, after: "" }], "", issue.type),
+        excerpt("SRT", [], "无对应条目。若已做进视频画面，可保留现状。", issue.type)
+      );
+    } else {
+      const [leftStart, leftEnd] = issue.reference ?? [issue.l0, issue.l1];
+      pair.append(excerpt("剧本" + (turn?.speaker ? " · " + turn.speaker : ""),
+        pieces(result.left, leftStart, leftEnd, "script", "", !issue.reference), "无对应文字", issue.type));
+      pair.append(excerpt("SRT", pieces(result.right, issue.r0, issue.r1, "srt", item.source.text, true), "无对应文字", issue.type));
+    }
+    row.append(pair);
+    return row;
+  }
+
+  function downloadCase(item, result) {
+    try {
+      const bytes = engine.exportCase(item.source, result.issues);
+      const url = URL.createObjectURL(new Blob([bytes], { type: "application/x-subrip" }));
+      const link = make("a");
+      link.href = url;
+      link.download = item.file.name.replace(/\.srt$/iu, "_大小写已修正.srt");
+      document.body.append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 45000);
+      byId("status").textContent = "已导出 " + link.download;
+    } catch (error) { byId("status").textContent = error.message; }
+  }
+
+  function resultCard(item, result) {
+    const card = make("article", undefined, "card result-file");
+    const header = make("div", undefined, "result-title");
+    const heading = make("div");
+    heading.append(make("h3", (item.episode ? "第 " + item.episode + " 集 · " : "") + item.file.name));
+    if (result.error) {
+      heading.append(make("p", result.error, "file-error"));
+      header.append(heading); card.append(header);
+      return card;
+    }
+    heading.append(make("p", result.turns + " 段对白 · " + result.cues + " 条字幕 · " + result.issues.length + " 处差异"));
+    header.append(heading);
+    const patches = result.issues.filter(issue => issue.type === "case" && issue.patches.length);
+    if (patches.length && item.source.encoding !== "gb18030") {
+      const button = make("button", "导出大小写修正版 (" + patches.length + ")", "secondary");
+      button.type = "button";
+      button.onclick = () => downloadCase(item, result);
+      header.append(button);
+    } else if (patches.length) {
+      heading.append(make("p", "如需导出大小写修正版，请先将字幕另存为 UTF-8。"));
+    }
+    card.append(header);
+    for (const warning of result.warnings) card.append(make("p", warning, "timing-warning"));
+    if (!result.issues.length) card.append(make("p", "台词用词、顺序和大小写一致。", "result-message good"));
+    for (const issue of result.issues) card.append(issueRow(issue, result, item));
+    return card;
+  }
+
+  async function run() {
+    const episodes = state.script.episodes;
+    const available = state.subtitles.filter(item => item.srt && episodes.has(item.episode));
+    const skipped = state.subtitles.length - available.length;
+    const version = state.version;
+    state.running = true;
+    refresh(false);
+    byId("status").textContent = "正在对齐台词和字幕…";
+    await new Promise(resolve => setTimeout(resolve, 30));
+    try {
+      if (state.version !== version) return;
+      const results = byId("results");
+      results.replaceChildren();
+      let differences = 0;
+      let failed = 0;
+      for (const item of available) {
+        try {
+          const result = engine.analyze(episodes.get(item.episode), item.srt);
+          results.append(resultCard(item, result));
+          differences += result.issues.length;
+        } catch (error) {
+          failed++;
+          results.append(resultCard(item, { error: error.message }));
+        }
+      }
+      byId("result-summary").textContent = "已核对 " + (available.length - failed) + " 份 · " + differences + " 处差异";
+      byId("status").textContent = [
+        skipped ? skipped + " 份字幕未核对，请检查文件或选择对应集数。" : "",
+        failed ? failed + " 份核对失败，原因见下方。" : ""
+      ].filter(Boolean).join(" ");
+    } finally {
+      state.running = false;
+      refresh(false);
+    }
+  }
+
+  filePicker("script-file", "script-drop", loadScript);
+  filePicker("subtitle-files", "subtitle-drop", loadSubtitles);
+  byId("run").onclick = run;
+  byId("open-memo").onclick = () => byId("editing-memo").showModal();
+})();
+</script>
+</body>
+</html>
