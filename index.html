@@ -100,7 +100,8 @@
   .episode-chip.review { background:#f8efd9; color:#795510; }
   .episode-chip.problem { background:#fbeae6; color:#922c24; }
   .correction-bar { display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:10px; padding:12px 16px; margin-bottom:12px; }
-  .correction-bar .help { flex:1; }
+  .correction-guide { flex:1 1 290px; }
+  .correction-actions,.preview-actions { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
   .choice { margin-left:auto; display:inline-flex; align-items:center; gap:7px; cursor:pointer; color:var(--accent); font-weight:650; }
   .choice input { accent-color:var(--accent); width:16px; height:16px; margin:0; }
   .preview-body { padding:16px 24px 24px; display:grid; gap:11px; }
@@ -115,7 +116,9 @@
   .preview-file pre { max-height:260px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; background:#f1f5f3; padding:10px; border-radius:7px; font: .875rem/1.45 ui-monospace, Consolas, monospace; }
   .preview-diff { margin:10px 0; padding-top:9px; border-top:1px solid var(--line); }
   .preview-diff .issue-head { margin-bottom:5px; }
-  .preview-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:9px; position:sticky; bottom:0; padding:12px 24px; background:var(--surface); border-top:1px solid var(--line); }
+  .preview-head { flex-wrap:wrap; }
+  .preview-instructions { padding:12px 24px 0; }
+  .preview-instructions p + p { margin-top:4px; }
   .delivery-dialog { width:min(1080px, calc(100% - 36px)); }
   .delivery-picker { display:inline-block; cursor:pointer; }
   .delivery-picker:focus-within { outline:3px solid #328f76; outline-offset:3px; }
@@ -163,7 +166,8 @@
     .mast-actions { justify-content:flex-start; }
     .memo-head { padding:12px 15px; }
     .memo-body { grid-template-columns:1fr; padding:12px 15px 15px; }
-    .preview-body,.preview-footer { padding:12px 15px 15px; }
+    .preview-body { padding:12px 15px 15px; }
+    .preview-instructions { padding:10px 15px 0; }
     .setup { padding:17px; }
     .start-steps { grid-template-columns:1fr; gap:6px; margin-top:10px; }
     .start-steps li { padding-block:7px; }
@@ -252,7 +256,7 @@
     <ol class="start-steps">
       <li><strong>选本次核对的剧本片段和字幕</strong><p>例如核对第 1–7 集，就另存这几集的 Word 或 TXT 文档，并选择对应的 SRT。</p></li>
       <li><strong>确认集数后开始核对</strong><p>看字幕文件旁的集数，选错了可以改。</p></li>
-      <li><strong>勾选差异再下载</strong><p>点「预览修正版」，确认改动后下载 SRT 或 ZIP。</p></li>
+      <li><strong>修正并下载</strong><p>点「一键修正全部」，看过预览后下载。也可以只勾选要改的差异。</p></li>
     </ol>
     <details class="format-help">
       <summary>字幕怎么命名？核对哪些内容？</summary>
@@ -283,6 +287,16 @@
   </section>
   <section class="result-section" aria-labelledby="results-title">
     <div class="result-head"><h2 id="results-title">核对结果</h2><p id="result-summary" role="status"></p></div>
+    <div class="correction-bar card" id="correction-bar" hidden>
+      <div class="correction-guide">
+        <strong>修正字幕</strong>
+        <p class="help" id="correction-count" aria-live="polite"></p>
+      </div>
+      <div class="correction-actions">
+        <button class="secondary" type="button" id="preview-corrections" hidden disabled>预览勾选项</button>
+        <button class="primary" type="button" id="fix-all-corrections">一键修正全部</button>
+      </div>
+    </div>
     <section class="episode-board card" id="episode-board" aria-labelledby="episodes-title" hidden>
       <div class="episode-head">
         <h3 id="episodes-title">按集复核</h3>
@@ -290,24 +304,22 @@
       </div>
       <div class="episode-list" id="episode-list" aria-live="polite"></div>
     </section>
-    <div class="correction-bar card" id="correction-bar" hidden>
-      <button class="secondary" type="button" id="select-corrections">全选可修正项</button>
-      <p class="help" id="correction-count" aria-live="polite"></p>
-      <button class="primary" type="button" id="preview-corrections" disabled>预览修正版</button>
-    </div>
     <div id="results"><p class="empty card">添加剧本和字幕后，核对结果会显示在这里。</p></div>
   </section>
 </main>
 <dialog class="memo" id="correction-preview" aria-labelledby="correction-preview-title">
-  <div class="memo-head">
+  <div class="memo-head preview-head">
     <h2 id="correction-preview-title">修正版预览</h2>
-    <form method="dialog"><button class="secondary" type="submit" autofocus>返回核对</button></form>
+    <div class="preview-actions">
+      <form method="dialog"><button class="secondary" type="submit" autofocus>返回核对</button></form>
+      <button class="primary" type="button" id="download-corrections" hidden>下载全部修正版 ZIP</button>
+    </div>
+  </div>
+  <div class="preview-instructions">
+    <p class="help" id="preview-download-note" aria-live="polite"></p>
+    <p class="help">最终结果还需人工审核。看到「请回看视频」时，按显示的时间检查字幕和对白是否对得上。</p>
   </div>
   <div class="preview-body" id="preview-files"></div>
-  <div class="preview-footer">
-    <p class="help">最终结果还需人工审核。看到「请回看视频」时，按显示的时间检查字幕和对白是否对得上。</p>
-    <button class="primary" type="button" id="download-corrections" hidden>打包下载 ZIP</button>
-  </div>
 </dialog>
 <dialog class="memo delivery-dialog" id="delivery-check" aria-labelledby="delivery-title">
   <div class="memo-head">
@@ -1258,6 +1270,13 @@
     const encoder = new TextEncoder();
     const headers = [];
     const directory = [];
+    const nameKey = name => name.normalize("NFC").toLowerCase();
+    const totals = new Map();
+    const copies = new Map();
+    for (const file of files) {
+      const key = nameKey(file.name);
+      totals.set(key, (totals.get(key) ?? 0) + 1);
+    }
     let offset = 0;
     let directorySize = 0;
     const crc = new Uint32Array(256);
@@ -1267,7 +1286,14 @@
       crc[i] = value >>> 0;
     }
     for (const file of files) {
-      const name = encoder.encode(file.name);
+      const key = nameKey(file.name);
+      let path = file.name;
+      if (totals.get(key) > 1) {
+        const index = (copies.get(key) ?? 0) + 1;
+        copies.set(key, index);
+        path = "同名字幕 " + index + "/" + file.name;
+      }
+      const name = encoder.encode(path);
       const size = file.bytes.length;
       let checksum = 0xffffffff;
       for (const byte of file.bytes) checksum = (checksum >>> 8) ^ crc[(checksum ^ byte) & 255];
@@ -1692,8 +1718,8 @@ if (typeof module === "object" && module.exports) module.exports = SubtitleCheck
   function downloadCase(item, result) {
     try {
       const bytes = engine.exportCase(item.source, result.issues);
-      const name = item.file.name.replace(/\.srt$/iu, "_大小写已修正.srt");
-      download(new Blob([bytes], { type: "application/x-subrip" }), name);
+      const name = item.file.name;
+      downloadSubtitle({ name, bytes });
       byId("status").textContent = "已导出 " + name;
     } catch (error) { byId("status").textContent = error.message; }
   }
@@ -1709,12 +1735,19 @@ if (typeof module === "object" && module.exports) module.exports = SubtitleCheck
     setTimeout(() => URL.revokeObjectURL(url), 45000);
   }
 
+  function downloadSubtitle(file) {
+    download(new Blob([file.bytes], { type: "application/x-subrip" }), file.name);
+  }
+
   function updateCorrectionBar() {
     const count = state.corrections.filter(entry => entry.checkbox.checked).length;
     byId("correction-bar").hidden = !state.corrections.length;
-    byId("select-corrections").textContent = count && count === state.corrections.length ? "取消全选" : "全选可修正项";
-    byId("preview-corrections").disabled = !count;
-    byId("correction-count").textContent = "已选 " + count + " 处差异";
+    const preview = byId("preview-corrections");
+    preview.hidden = !count;
+    preview.disabled = !count;
+    byId("correction-count").textContent = count
+      ? "已勾选 " + count + " 处。点「预览勾选项」只改这些。"
+      : "点「一键修正全部」直接预览。只想改几处，就勾选下方的差异。";
   }
 
   function correctionSelectionChanged() {
@@ -1738,10 +1771,10 @@ if (typeof module === "object" && module.exports) module.exports = SubtitleCheck
     return row;
   }
 
-  function previewCorrections() {
+  function previewCorrections(all) {
     const selected = new Map();
     for (const entry of state.corrections) {
-      if (!entry.checkbox.checked) continue;
+      if (!all && !entry.checkbox.checked) continue;
       if (!selected.has(entry.item)) selected.set(entry.item, { result: entry.result, issues: [] });
       selected.get(entry.item).issues.push(entry.issue);
     }
@@ -1750,7 +1783,6 @@ if (typeof module === "object" && module.exports) module.exports = SubtitleCheck
     container.replaceChildren();
     state.previews.clear();
     const downloads = [];
-    const names = new Set();
     for (const [item, { result, issues }] of selected) {
       const fileCard = make("section", undefined, "preview-file");
       fileCard.append(make("h3", item.file.name));
@@ -1758,13 +1790,8 @@ if (typeof module === "object" && module.exports) module.exports = SubtitleCheck
         const episode = state.script.episodes.get(item.episode);
         const patch = engine.correctedSrt(episode, item.source, item.srt, result, issues);
         state.previews.set(item, patch);
-        const stem = item.file.name.replace(/\.srt$/iu, "");
-        let name = stem + "_已按剧本修正.srt";
-        for (let n = 2; names.has(name.toLowerCase()); n++) name = stem + "_已按剧本修正_" + n + ".srt";
-        if (patch.changed) {
-          names.add(name.toLowerCase());
-          downloads.push({ name, bytes: patch.bytes });
-        }
+        const output = { name: item.file.name, bytes: patch.bytes };
+        if (patch.changed) downloads.push(output);
         const remaining = patch.rechecked.issues.filter(isDialogueIssue);
         const numeric = patch.rechecked.issues.filter(issue => issue.type === "numberFormat");
         fileCard.append(make("p", remaining.length ? "复核后仍有 " + remaining.length + " 处对白差异" :
@@ -1786,7 +1813,7 @@ if (typeof module === "object" && module.exports) module.exports = SubtitleCheck
         if (patch.changed) {
           const button = make("button", "下载 SRT", "secondary");
           button.type = "button";
-          button.onclick = () => download(new Blob([patch.bytes], { type: "application/x-subrip" }), name);
+          button.onclick = () => downloadSubtitle(output);
           fileCard.append(button);
         }
       } catch (error) {
@@ -1794,9 +1821,14 @@ if (typeof module === "object" && module.exports) module.exports = SubtitleCheck
       }
       container.append(fileCard);
     }
-    const zip = byId("download-corrections");
-    zip.hidden = downloads.length < 2;
-    zip.onclick = () => download(engine.zipFiles(downloads), "字幕修正版.zip");
+    const action = byId("download-corrections");
+    action.hidden = !downloads.length;
+    action.textContent = downloads.length > 1 ? "下载全部修正版 ZIP" : "下载修正版 SRT";
+    action.onclick = downloads.length > 1 ? () => download(engine.zipFiles(downloads), "字幕修正版.zip") :
+      downloads.length === 1 ? () => downloadSubtitle(downloads[0]) : null;
+    byId("preview-download-note").textContent = downloads.length
+      ? "已生成 " + downloads.length + " 份修正版。确认改动后点上方下载，SRT 沿用原文件名。"
+      : "本次没有可下载的修正版，请查看各文件的提示。";
     renderEpisodeBoard();
     byId("correction-preview").showModal();
   }
@@ -2003,13 +2035,9 @@ if (typeof module === "object" && module.exports) module.exports = SubtitleCheck
   filePicker("subtitle-files", "subtitle-drop", loadSubtitles);
   byId("run").onclick = run;
   byId("try-example").onclick = tryExample;
-  byId("select-corrections").onclick = () => {
-    const checked = !state.corrections.every(entry => entry.checkbox.checked);
-    state.corrections.forEach(entry => { entry.checkbox.checked = checked; });
-    correctionSelectionChanged();
-  };
+  byId("fix-all-corrections").onclick = () => previewCorrections(true);
   byId("pending-only").onchange = renderEpisodeBoard;
-  byId("preview-corrections").onclick = previewCorrections;
+  byId("preview-corrections").onclick = () => previewCorrections(false);
   byId("open-memo").onclick = () => byId("editing-memo").showModal();
   byId("open-delivery").onclick = () => byId("delivery-check").showModal();
   byId("delivery-folder").onchange = event => {
